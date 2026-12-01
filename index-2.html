@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Garage status</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:transparent;font-family:Arial,sans-serif}body{display:grid;place-items:center}.notice{display:flex;align-items:center;gap:clamp(8px,3vw,24px);padding:12px;color:#ff6565;max-width:100%;width:max-content}.notice[hidden]{display:none}.icon{width:clamp(42px,20vw,100px);flex-shrink:0}.heading{font-weight:800;font-size:clamp(14px,6vw,38px);letter-spacing:.04em}.detail{font-size:clamp(11px,3.5vw,22px);margin-top:5px}.unknown{color:#f0bd71}.unknown .icon{display:none}.pulse{animation:pulse 2s ease-in-out infinite}@keyframes pulse{50%{opacity:.45}}@media(prefers-reduced-motion:reduce){.pulse{animation:none}}
+</style></head><body><main id="notice" class="notice unknown" role="status" aria-live="polite"><svg class="icon" viewBox="0 0 100 90" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M5 32L50 5L95 32V85H5Z"/><path d="M22 85V35H78V85"/><path d="M22 35H78V47H22Z" fill="currentColor"/><path d="M50 73V53M42 61L50 53L58 61"/></svg><div><div id="heading" class="heading">GARAGE STATUS</div><div id="detail" class="detail">Connecting…</div></div></main>
+<script>
+'use strict';
+const params=new URLSearchParams(location.hash.slice(1));
+const token=params.get('token');
+const endpoint=params.get('endpoint');
+const demo=params.get('demo');
+const notice=document.getElementById('notice'),heading=document.getElementById('heading'),detail=document.getElementById('detail');
+let data=null, failure='Connecting…', busy=false;
+function render(){
+  notice.hidden=false;notice.className='notice';
+  if(failure || !data || data.state==='unknown'){
+    notice.classList.add('unknown');heading.textContent='GARAGE STATUS';detail.textContent=failure || 'No door event received yet';return;
+  }
+  if(data.state==='closed'){notice.hidden=true;return;}
+  heading.textContent='GARAGE OPEN';
+  const minutes=Math.max(0,Math.floor((Date.now()-Date.parse(data.changedAt))/60000));
+  const h=Math.floor(minutes/60),m=minutes%60;
+  detail.textContent='Reported open '+(minutes===0?'just now':(h?h+'h ':'')+m+'m ago');
+  notice.classList.toggle('pulse',minutes>=15);
+}
+async function refresh(){
+  if(busy)return;busy=true;
+  try{
+    if(!token || !endpoint){failure='Setup required';return;}
+    const url=new URL(endpoint);if(url.protocol!=='https:' || url.username || url.password)throw new Error('Invalid endpoint');
+    const response=await fetch(url.href,{headers:{Authorization:'Bearer '+token},cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(10000)});
+    if(!response.ok)throw new Error(response.status===401?'Check read token':'Status unavailable');
+    const next=await response.json();
+    if(!['open','closed','unknown'].includes(next.state)||(next.state!=='unknown'&&!Number.isFinite(Date.parse(next.changedAt))))throw new Error('Invalid status');
+    data=next;failure='';
+  }catch(error){failure=error.message==='Check read token'?'Check read token':'Status unavailable';}
+  finally{busy=false;render();}
+}
+if(['open','closed','unknown'].includes(demo)){data={state:demo,changedAt:new Date(Date.now()-12*60000).toISOString()};failure='';render();}else{refresh();setInterval(refresh,30000);}
+setInterval(render,1000);
+</script></body></html>
